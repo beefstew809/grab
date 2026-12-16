@@ -64,7 +64,7 @@ jobs:
           ffmpeg -hide_banner -encoders | grep libx264 > /dev/null
 
       - name: Set up Go
-        uses: https://data.forgejo.org/actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: https://data.forgejo.org/actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
