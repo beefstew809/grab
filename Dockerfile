@@ -17,7 +17,7 @@ RUN go vet ./... && go test ./... && \
 # iHD driver, and notifications shell out to the Apprise CLI (a Python
 # package, pinned in requirements.txt and installed in its own venv).
 # `apk upgrade` keeps a Trivy gate on fixable CRITICAL/HIGH green.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY requirements.txt /tmp/requirements.txt
 RUN apk --no-cache upgrade && apk add --no-cache ffmpeg intel-media-driver python3 && \
     python3 -m venv /opt/apprise && \
