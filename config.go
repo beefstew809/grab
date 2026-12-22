@@ -28,6 +28,7 @@ type Config struct {
 	ListenAddr, MeTubeURL, SharesDir, DataDir, CookiesDir string
 	OIDC                                                  OIDCConfig
 	AppriseURLs                                           []string
+	NotifyAnyURL                                          bool // users may save any Apprise URL
 	Encoder                                               Encoder
 	VAAPIDevice                                           string
 	HealthcheckFile                                       string
@@ -137,6 +138,14 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		}
 	} else {
 		c.AppriseURLs = apprise
+	}
+
+	switch get("NOTIFY_ANY_URL", "false") {
+	case "true":
+		c.NotifyAnyURL = true
+	case "false":
+	default:
+		return c, fmt.Errorf("NOTIFY_ANY_URL must be true or false")
 	}
 
 	c.Jellyfin = JellyfinConfig{URL: get("JELLYFIN_URL", ""), APIKey: get("JELLYFIN_API_KEY", ""), LibraryID: get("JELLYFIN_LIBRARY_ID", "")}

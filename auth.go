@@ -55,8 +55,11 @@ type Auth interface {
 // mode's ambient identity (session cookie, or the single local user) applies.
 type guard struct {
 	st *Store
-	// origin is BaseURL's normalised origin; "" when unknown (AUTH=none).
-	origin  string
+	// origin is BaseURL's normalised origin.
+	origin string
+	// ownHost also accepts the address the request itself was sent to. Without
+	// a login, people use grab under other names than BASE_URL (a LAN address).
+	ownHost bool
 	ambient func(r *http.Request) (User, bool, error)
 }
 
@@ -87,7 +90,7 @@ func (g guard) Wrap(next http.Handler) http.Handler {
 			apiError(w, http.StatusUnauthorized, "login required")
 			return
 		}
-		if crossSiteWrite(r, g.origin) {
+		if crossSiteWrite(r, g.origin) && !(g.ownHost && toOwnHost(r)) {
 			apiError(w, http.StatusForbidden, "cross-origin request refused")
 			return
 		}
@@ -123,10 +126,19 @@ func crossSiteWrite(r *http.Request, origin string) bool {
 		return true
 	}
 	o := r.Header.Get("Origin")
-	if o == "" || origin == "" {
+	if o == "" {
 		return false
 	}
 	return normOrigin(o) != origin
+}
+
+// toOwnHost reports whether the page that sent r came from the same address.
+func toOwnHost(r *http.Request) bool {
+	if s := r.Header.Get("Sec-Fetch-Site"); s != "" && s != "same-origin" && s != "none" {
+		return false
+	}
+	u, err := url.Parse(r.Header.Get("Origin"))
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
 }
 
 // normOrigin reduces a URL to scheme://host[:port] with default ports
@@ -181,7 +193,7 @@ const localUserID = "local"
 type noAuth struct{ guard }
 
 // NewNoAuth makes every request the single local admin, users/local on disk.
-func NewNoAuth(st *Store) (Auth, error) {
+func NewNoAuth(st *Store, baseURL *url.URL) (Auth, error) {
 	u, err := st.UpsertUser(localUserID, localUserID, true)
 	if err != nil {
 		return nil, err
@@ -190,7 +202,7 @@ func NewNoAuth(st *Store) (Auth, error) {
 		// Only possible after switching from AUTH=oidc with a user called "local".
 		return nil, fmt.Errorf("auth: the folder users/%s already belongs to another user", localUserID)
 	}
-	return noAuth{guard{st: st, ambient: func(*http.Request) (User, bool, error) {
+	return noAuth{guard{st: st, origin: normOrigin(baseURL.String()), ownHost: true, ambient: func(*http.Request) (User, bool, error) {
 		// Re-read per request so settings changes (default target) show up.
 		u, err := st.UserByID(localUserID)
 		return u, err == nil, err
@@ -228,6 +240,10 @@ type oidcAuth struct {
 func NewOIDCAuth(ctx context.Context, cfg Config, st *Store) (Auth, error) {
 	key, err := loadSessionKey(cfg.DataDir)
 	if err != nil {
+		return nil, err
+	}
+	// Tokens made while grab ran with AUTH=none belong to its built-in admin.
+	if err := st.RevokeUser(localUserID); err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
 	hc := &http.Client{Timeout: 15 * time.Second}
@@ -406,6 +422,11 @@ func (a *oidcAuth) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	groups := parseGroups(cl.Groups)
 	if a.allowed != "*" && !slices.Contains(groups, a.allowed) {
+		// Someone who was let in before and no longer is loses what they still
+		// hold: other browsers' sessions and API tokens.
+		if err := a.st.RevokeUser(idt.Subject); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Printf("oidc: revoking access: %v", err)
+		}
 		page(w, http.StatusForbidden, msgDenied)
 		return
 	}

@@ -66,6 +66,14 @@ func parseFFprobe(b []byte) (Probe, error) {
 	return p, nil
 }
 
+// inputLimits go before the input of ffprobe and ffmpeg. The files come from
+// websites: some formats are playlists that make ffmpeg open other files or
+// URLs, so only ordinary video containers are read, and only from disk.
+var inputLimits = []string{"-protocol_whitelist", "file",
+	"-format_whitelist", "mov,matroska,webm,avi,flv,mpegts,mpeg,ogg,asf,mp3,aac"}
+
+const probeTimeout = time.Minute
+
 // FFprobe memoises by path, keyed on mtime+size so a replaced file is re-probed.
 type FFprobe struct {
 	bin  string
@@ -92,9 +100,12 @@ func (f *FFprobe) Probe(ctx context.Context, path string) (Probe, error) {
 	if ok && m.mod.Equal(st.ModTime()) && m.size == st.Size() {
 		return m.p, nil
 	}
-	out, err := exec.CommandContext(ctx, f.bin, "-v", "error",
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	args := append([]string{"-v", "error"}, inputLimits...)
+	out, err := exec.CommandContext(ctx, f.bin, append(args,
 		"-show_entries", "format=duration,size,format_name:stream=codec_type,codec_name,width,height",
-		"-of", "json", path).Output()
+		"-of", "json", path)...).Output()
 	if err != nil {
 		return Probe{}, fmt.Errorf("ffprobe: %w", err)
 	}

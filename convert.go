@@ -38,12 +38,14 @@ func joinFilters(fs ...string) string {
 func ffmpegArgs(enc Encoder, device, in, out string, d Decision) []string {
 	args := []string{"-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats"}
 	if d.Action == ActionRemux {
+		args = append(args, inputLimits...)
 		return append(args, "-i", in, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
 			"-movflags", "+faststart", "-f", "mp4", out)
 	}
 	if enc == EncVAAPI {
 		args = append(args, "-vaapi_device", device)
 	}
+	args = append(args, inputLimits...)
 	args = append(args, "-i", in, "-map", "0:v:0", "-map", "0:a:0?")
 	// 4:2:0 H.264 needs even dimensions. scale=-2 gives that when resizing;
 	// otherwise round down to even, or odd-width sources (some TikTok/Reddit)
@@ -274,7 +276,16 @@ func (c *Converter) process(ctx context.Context, r jobReq) {
 	fail(fmt.Sprintf("output is still over %s's %d-byte limit after a retry", r.preset.Label, r.preset.MaxBytes))
 }
 
+// convertLimit is how long one ffmpeg run may take. Only one runs at a time, so
+// a file that makes it hang would block everyone. Six times the video's length
+// leaves room for slow software encoding.
+func convertLimit(seconds float64) time.Duration {
+	return time.Duration(min(max(6*seconds, 0)+30*60, 12*60*60)) * time.Second
+}
+
 func (c *Converter) runFFmpeg(ctx context.Context, r jobReq, d Decision, tmp string) error {
+	ctx, cancel := context.WithTimeout(ctx, convertLimit(r.probe.Duration))
+	defer cancel()
 	cmd := exec.CommandContext(ctx, c.ffmpeg, ffmpegArgs(c.enc, c.device, r.src, tmp, d)...)
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
@@ -297,6 +308,9 @@ func (c *Converter) runFFmpeg(ctx context.Context, r jobReq, d Decision, tmp str
 		}
 	}
 	if err := cmd.Wait(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return errors.New("the conversion took too long")
+		}
 		return fmt.Errorf("ffmpeg: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return nil

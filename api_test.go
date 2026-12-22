@@ -137,7 +137,7 @@ func newAPIEnv(t *testing.T) *apiEnv {
 	os.WriteFile(shortPath, []byte(strings.Repeat("v", 1000)), 0o644)
 	os.WriteFile(longPath, []byte("w"), 0o644)
 	st, _ := testStore(t)
-	auth, err := NewNoAuth(st)
+	auth, err := NewNoAuth(st, testBase)
 	if err != nil {
 		t.Fatal(err)
 	}

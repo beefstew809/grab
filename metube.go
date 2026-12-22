@@ -102,7 +102,10 @@ func (m *MeTube) History(ctx context.Context) (History, error) {
 // ALLOW_YTDL_OPTIONS_OVERRIDES=true); no other override is ever sent.
 func (m *MeTube) Add(ctx context.Context, r AddRequest) error {
 	body := map[string]any{"url": r.URL, "download_type": "video", "codec": "h264", "format": "mp4",
-		"quality": "best", "folder": r.Folder}
+		"quality": "best", "folder": r.Folder,
+		// A download is one file: a playlist or channel link must not queue
+		// every video on it.
+		"playlist_item_limit": 1}
 	if r.CookieFile != "" {
 		body["ytdl_options_overrides"] = map[string]string{"cookiefile": r.CookieFile}
 	}

@@ -30,7 +30,7 @@ func settingsEnv(t *testing.T, mode string) (*settingsT, *fakeSender) {
 	if mode == "none" {
 		n.InstanceURLs = []string{"json://example.com/instance"}
 	}
-	auth, err := NewNoAuth(e.st)
+	auth, err := NewNoAuth(e.st, testBase)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestNotifyTestSends(t *testing.T) {
 	if w := e.req(t, tok, "POST", "/api/me/notify/test", ""); w.Code != 409 || !strings.Contains(w.Body.String(), "no notification URLs saved") {
 		t.Errorf("no urls: %d %s", w.Code, w.Body)
 	}
-	e.req(t, tok, "PUT", "/api/me/notify", `{"urls":["tgram://tok/1","json://example.com/h"]}`)
+	e.req(t, tok, "PUT", "/api/me/notify", `{"urls":["tgram://tok/1","discord://1/h"]}`)
 	if w := e.req(t, tok, "POST", "/api/me/notify/test", ""); w.Code != 204 {
 		t.Fatalf("test %d %s", w.Code, w.Body)
 	}

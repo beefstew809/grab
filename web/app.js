@@ -70,6 +70,23 @@ function sharedLink(p) {
   return '';
 }
 
+// True once for a page opened by the phone's share sheet: POST /share puts the
+// same one-time code in the address and a cookie. A link can't do that, so
+// opening one only fills in the box.
+function fromShareSheet(p) {
+  const m = document.cookie.match(/(?:^|; )grab_share=([0-9a-f]+)/);
+  if (!m) return false;
+  document.cookie = 'grab_share=; Path=/; Max-Age=0';
+  return m[1] === p.get('share');
+}
+
+function renderConfirm(url) {
+  const b = el('button', { textContent: 'Download' });
+  b.onclick = () => send(url, me.defaultTarget);
+  main.replaceChildren(backLink(), el('h2', { textContent: 'Download this link?' }),
+    el('p', { className: 'link', textContent: url }), b);
+}
+
 async function send(url, target) {
   const g = ++gen;
   status.textContent = '';
@@ -386,7 +403,7 @@ function targetSection() {
 function notifySection() {
   if (me.auth !== 'oidc') return section('Notifications', el('p', { className: 'meta', textContent: 'Set APPRISE_URLS on the server' }));
   // Write-only: the saved URLs are secrets and never come back.
-  const ta = el('textarea', { rows: 3, placeholder: 'One service://… URL per line' });
+  const ta = el('textarea', { rows: 3, placeholder: 'One URL per line, e.g. tgram://… or ntfy://topic' });
   const out = el('span', { className: 'meta' });
   const show = () => { out.textContent = me.notify.set ? 'Saved ✓ (' + me.notify.count + ')' : 'Not set'; };
   show();
@@ -443,6 +460,32 @@ async function tokenSection() {
   return section('API tokens', list, label, create, out, shown);
 }
 
+// Admins only: sign someone out everywhere, for example after removing them
+// from the group that may use grab.
+async function userSection() {
+  if (!me.admin || me.auth !== 'oidc') return '';
+  const list = el('ul', { className: 'plain' });
+  const out = el('p', { className: 'meta' });
+  async function load() {
+    list.replaceChildren();
+    for (const u of await api('/users')) {
+      const n = (c, w) => c + ' ' + w + (c === 1 ? '' : 's');
+      const rev = el('button', { textContent: 'Revoke access' });
+      rev.onclick = () => attempt(out, async () => {
+        if (!confirm('Sign ' + u.name + ' out everywhere and delete their API tokens?')) return;
+        await api('/users/' + encodeURIComponent(u.id) + '/revoke', { method: 'POST' });
+        await load();
+        out.textContent = u.name + ' is signed out ✓';
+      });
+      list.append(el('li', {}, el('span', { textContent: u.name + (u.admin ? ' (admin)' : '') + ' · ' +
+        n(u.sessions, 'login') + ' · ' + n(u.tokens, 'token') }), rev));
+    }
+  }
+  await load();
+  return section('Users', el('p', { className: 'help', textContent:
+    'Revoking signs someone out and deletes their tokens. To keep them out, also remove them from the group at your identity provider.' }), list, out);
+}
+
 async function cookieSection() {
   const have = await api('/cookies');
   const out = el('p', { className: 'meta' });
@@ -483,7 +526,7 @@ async function renderSettings(g) {
   main.replaceChildren(backLink(), el('h2', { textContent: 'Settings' }));
   // Each section appears as it is ready and fails alone: one bad request must
   // not blank the rest of the page.
-  const parts = [accountSection, targetSection, notifySection, tokenSection, cookieSection];
+  const parts = [accountSection, targetSection, notifySection, tokenSection, cookieSection, userSection];
   const slots = parts.map(() => el('div'));
   main.append(...slots);
   await Promise.all(parts.map(async (build, i) => {
@@ -511,7 +554,13 @@ async function route() {
   }
   renderTargets();
   const shared = sharedLink(p);
-  if (shared) { $('#u').value = shared; send(shared, me.defaultTarget); return; }
+  if (shared) {
+    $('#u').value = shared;
+    status.textContent = '';
+    if (fromShareSheet(p)) send(shared, me.defaultTarget);
+    else renderConfirm(shared);
+    return;
+  }
   if (p.has('settings')) { status.textContent = ''; renderSettings(g); return; }
   const item = p.get('item');
   if (item && /^[0-9a-f]{16}$/.test(item)) { watch(item, Date.now(), g); return; }

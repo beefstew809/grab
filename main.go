@@ -7,6 +7,7 @@ import (
 	"flag"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -74,7 +75,7 @@ func main() {
 		log.Fatalf("tmp dir: %v", err)
 	}
 	notifier := &Notifier{Store: st, Sender: AppriseCLI{TmpDir: tmpDir}, BaseURL: cfg.BaseURL,
-		InstanceURLs: cfg.AppriseURLs, Mode: cfg.Auth}
+		InstanceURLs: cfg.AppriseURLs, Mode: cfg.Auth, AnyURL: cfg.NotifyAnyURL}
 	tracker.Notify = notifier.Notify
 	if err := os.MkdirAll(cfg.CookiesDir, 0o700); err != nil {
 		log.Fatalf("cookies dir: %v", err)
@@ -87,6 +88,7 @@ func main() {
 	}
 	static, _ := fs.Sub(webFS, "web")
 	app := &App{Static: static, Version: version, Store: st, SharesDir: sharesDir, Prober: prober, Conv: conv, Library: lib, Auth: auth, Cookies: cookies, Notifier: notifier,
+		SecureCookies: cfg.BaseURL.Scheme == "https", Lookup: net.DefaultResolver.LookupNetIP,
 		Nudge: tracker.Nudge, HC: hc,
 		Health: func() map[string]error {
 			checks := map[string]error{}
@@ -130,7 +132,9 @@ func main() {
 		log.Print(msg)
 	}
 
-	srv := &http.Server{Addr: addr, Handler: app.Routes(), ReadHeaderTimeout: 10 * time.Second}
+	// No WriteTimeout: a phone may take a long time over a large video.
+	srv := &http.Server{Addr: addr, Handler: app.Routes(),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
 	go func() {
 		log.Printf("grab %s listening on %s (encoder %s)", version, addr, enc)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -151,7 +155,7 @@ func newAuth(cfg Config, st *Store) (Auth, error) {
 		defer cancel()
 		return NewOIDCAuth(ctx, cfg, st)
 	}
-	return NewNoAuth(st)
+	return NewNoAuth(st, cfg.BaseURL)
 }
 
 func probe(addr string) int {

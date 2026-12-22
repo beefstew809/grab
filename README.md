@@ -86,6 +86,7 @@ All configuration is environment variables. Required: `AUTH` and `BASE_URL`
 | `OIDC_ADMIN_GROUP` | | Group whose members are admins (required with `AUTH=oidc`). |
 | `OIDC_SCOPES` | `openid profile email groups` | Scopes requested. Must include whatever makes your provider emit a `groups` claim. |
 | `APPRISE_URLS` | empty | `AUTH=none` only: Apprise URLs for the one built-in user, separated by whitespace or commas. With OIDC, each user sets their own on the settings page. |
+| `NOTIFY_ANY_URL` | `false` | With OIDC: `true` lets users save any Apprise URL, not just the hosted services listed under Notifications. A user could then make grab send requests to other machines on its network. |
 | `ENCODER` | `libx264` | `libx264` (software) or `vaapi` (Intel/AMD GPU). |
 | `VAAPI_DEVICE` | `/dev/dri/renderD128` | Render device for `vaapi`. Pass it into the container too. |
 | `HEALTHCHECK_FILE` | empty | A path relative to `SHARES_DIR`. If set, `/healthz` fails when that file is missing, which catches an unmounted network share. |
@@ -246,12 +247,24 @@ sends a "Ready" message when a download is ready and a "Failed" message (with
 the downloader's error) when it fails. The Apprise CLI is built into the
 image. With `AUTH=none` set `APPRISE_URLS` instead.
 
+Users can choose hosted services only: `tgram`, `discord`, `slack`, `pover`,
+`pbul`, `prowl`, `gchat`, `wxteams`, `join`, `spush`, `pushy`, and `ntfy://topic`
+on ntfy.sh. To allow others, such as your own ntfy or Gotify server, set
+`NOTIFY_ANY_URL=true`. URLs saved before this rule that don't fit are skipped.
+
 If the chosen target cannot be prepared (a conversion fails, the video is
 too long, or it cannot be read), the notification explains the problem and
 links to the item. The original download is kept.
 
 If sending fails, grab retries with growing gaps (1 minute up to 1 hour) and
 gives up on that message after a day.
+
+## Removing someone's access
+
+Group membership is checked when someone signs in. After removing a person from
+the group at your identity provider, an admin can press "Revoke access" next to
+their name on the settings page: it signs them out everywhere and deletes their
+API tokens. The same happens by itself if they try to sign in again.
 
 ## Jellyfin (optional)
 

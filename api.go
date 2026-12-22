@@ -57,6 +57,10 @@ type App struct {
 	Notifier *Notifier
 	// HC resolves Facebook short links (nil = http.DefaultClient).
 	HC *http.Client
+	// Lookup resolves shared links' hosts (nil = check only the link's text).
+	Lookup Lookup
+	// SecureCookies: BASE_URL is https.
+	SecureCookies bool
 }
 
 // Item is one download as the API shows it to a viewer.
@@ -141,6 +145,8 @@ func (a *App) Routes() http.Handler {
 	api.HandleFunc("GET /api/tokens", a.listTokens)
 	api.HandleFunc("POST /api/tokens", a.createToken)
 	api.HandleFunc("DELETE /api/tokens/{id}", a.deleteToken)
+	api.HandleFunc("GET /api/users", a.requireAdmin(a.listUsers))
+	api.HandleFunc("POST /api/users/{id}/revoke", a.requireAdmin(a.revokeUser))
 	api.HandleFunc("GET /api/cookies", a.listCookies)
 	api.HandleFunc("PUT /api/cookies/{site}", a.putCookies)
 	api.HandleFunc("DELETE /api/cookies/{site}", a.deleteCookies)
@@ -148,13 +154,14 @@ func (a *App) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", requireUser(a.Auth, api))
 	mux.HandleFunc("GET /healthz", a.healthz)
+	mux.HandleFunc("POST /share", a.share)
 	// "/" rather than "GET /": ServeMux rejects "GET /" next to "/api/" as
 	// conflicting patterns, so the method check lives in getOnly.
 	mux.Handle("/", getOnly(noCache(a.staticFiles())))
 	if a.Auth != nil {
 		a.Auth.Register(mux)
 	}
-	return mux
+	return securityHeaders(mux)
 }
 
 // requireUser fails closed: an App built without an Auth serves no API.
@@ -289,6 +296,10 @@ func (a *App) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	shared, err := SharedURL(req.URL, req.Text)
 	if err != nil {
+		apiError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := checkPublicLink(r.Context(), a.Lookup, shared); err != nil {
 		apiError(w, http.StatusBadRequest, err.Error())
 		return
 	}

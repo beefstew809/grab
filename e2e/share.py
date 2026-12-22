@@ -7,6 +7,11 @@ URL = "https://www.youtube.com/watch?v=AcvoSoUT7EE"
 ID = "10530c6fb5070182"  # Go's ItemID(URL) -- JS must compute the same
 OTHER = "aaaaaaaaaaaaaaaa"
 
+def share(page, query):
+    """Open a share the way POST /share does: the same code in address and cookie."""
+    page.context.add_cookies([{"name": "grab_share", "value": "ab12", "url": BASE}])
+    page.goto(BASE + "/?" + query + "&share=ab12")
+
 def item(id, title, status="finished", **kw):
     return {"id": id, "title": title, "url": URL if id == ID else "https://x/" + id, "source": "youtube",
             "status": status, "percent": kw.get("percent", 0), "size": 20_000_000, "timestamp": 1, "exists": True,
@@ -193,7 +198,7 @@ with sync_playwright() as p:
     assert pg.evaluate("window.__shared.text") == "https://x/" + OTHER
 
     # Ingest: share-target GET -> POST /api/downloads -> live card -> share card.
-    pg.goto(BASE + "/?text=" + URL)
+    share(pg, "text=" + URL)
     pg.wait_for_selector(".preset", timeout=15000)
     assert ID in pg.url, pg.url
     assert "Tedeschi" in pg.locator("h2").inner_text()
@@ -224,7 +229,7 @@ with sync_playwright() as p:
     pc = b.new_context(viewport={"width": 412, "height": 800})
     pc.route("**/api/**", progress_api(False, seq))
     pp = pc.new_page()
-    pp.goto(BASE + "/?text=look%20https://youtu.be/abc")
+    share(pp, "text=look%20https://youtu.be/abc")
     pp.wait_for_selector("text=Got it — downloading")
     assert "youtu.be/abc" in pp.inner_text("#main"), pp.inner_text("#main")
     assert "Recent list" in pp.inner_text("#main")  # no notifications set up
@@ -239,16 +244,32 @@ with sync_playwright() as p:
     nc = b.new_context(viewport={"width": 412, "height": 800})
     nc.route("**/api/**", progress_api(True, [prog_item("waiting")]))
     np_ = nc.new_page()
-    np_.goto(BASE + "/?url=https%3A%2F%2Fyoutu.be%2Fabc")
+    share(np_, "url=https%3A%2F%2Fyoutu.be%2Fabc")
     np_.wait_for_selector("text=Got it — downloading")
     assert "notification" in np_.inner_text("#main"), np_.inner_text("#main")
     nc.close()
+
+    # test_link_needs_a_tap: opening a link, even with a made-up code, only asks.
+    for query in ["url=https%3A%2F%2Fyoutu.be%2Fabc", "url=https%3A%2F%2Fyoutu.be%2Fabc&share=ab12"]:
+        posts = []
+        cc = b.new_context(viewport={"width": 412, "height": 800})
+        inner = progress_api(False, [prog_item("waiting")])
+        cc.route("**/api/**", lambda r: (posts.append(r.request.url) if r.request.method == "POST" else None, inner(r))[1])
+        cp = cc.new_page()
+        cp.goto(BASE + "/?" + query)
+        cp.wait_for_selector("text=Download this link?")
+        cp.wait_for_timeout(300)
+        assert posts == [], posts
+        cp.get_by_role("button", name="Download", exact=True).click()
+        cp.wait_for_selector("text=Got it — downloading")
+        assert len(posts) == 1, posts
+        cc.close()
 
     # test_share_existing_says_already_downloaded
     ec = b.new_context(viewport={"width": 412, "height": 800})
     ec.route("**/api/**", progress_api(False, []))
     ep = ec.new_page()
-    ep.goto(BASE + "/?url=https%3A%2F%2Fyoutu.be%2Falready")
+    share(ep, "url=https%3A%2F%2Fyoutu.be%2Falready")
     ep.wait_for_selector("text=Already downloaded")
     ep.wait_for_selector(".preset")
     ec.close()
@@ -268,7 +289,7 @@ with sync_playwright() as p:
     # test_share_submits_with_default_target: words around the link are ignored.
     calls.clear()
     sp = ctx.new_page()
-    sp.goto(BASE + "/?text=look%20https://youtu.be/abc")
+    share(sp, "text=look%20https://youtu.be/abc")
     sp.wait_for_selector(".preset", timeout=15000)
     posts = [c for c in calls if c[1] == "/api/downloads"]
     assert [json.loads(c[2]) for c in posts] == [{"url": "https://youtu.be/abc", "target": "signal"}], posts

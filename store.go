@@ -307,6 +307,58 @@ func (s *Store) NotifyURLs(userID string) ([]string, error) {
 	return urls, json.Unmarshal([]byte(enc), &urls)
 }
 
+// RevokeUser ends a user's sessions, deletes their API tokens and clears their
+// admin flag. Their downloads and settings stay.
+func (s *Store) RevokeUser(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec("UPDATE users SET admin=0 WHERE id=?", id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	for _, table := range []string{"sessions", "tokens"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE user_id=?", id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// UserAccess is one user as the admin page lists them.
+type UserAccess struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Admin    bool   `json:"admin"`
+	Sessions int    `json:"sessions"`
+	Tokens   int    `json:"tokens"`
+}
+
+func (s *Store) UserAccess() ([]UserAccess, error) {
+	rows, err := s.db.Query(`SELECT id, name, admin,
+		(SELECT COUNT(*) FROM sessions x WHERE x.user_id=u.id AND x.expires_at>?),
+		(SELECT COUNT(*) FROM tokens t WHERE t.user_id=u.id)
+		FROM users u WHERE id<>? ORDER BY name, id`, time.Now().UnixNano(), localUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []UserAccess{}
+	for rows.Next() {
+		var u UserAccess
+		if err := rows.Scan(&u.ID, &u.Name, &u.Admin, &u.Sessions, &u.Tokens); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // ---- downloads ----
 
 const dlCols = "id, user_id, shared_url, metube_url, site, target, folder, filename, title, public, status, percent, error, size, created_at, finished_at, notified_at, queued_at, metube_ts"

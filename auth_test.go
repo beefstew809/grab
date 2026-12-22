@@ -539,7 +539,7 @@ func TestForeignAuthorizationIgnored(t *testing.T) {
 
 	t.Run("none", func(t *testing.T) {
 		st, _ := testStore(t)
-		a, err := NewNoAuth(st)
+		a, err := NewNoAuth(st, testBase)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -643,7 +643,7 @@ func TestLogoutEndsSession(t *testing.T) {
 
 func TestNoAuthModeIsLocalAdmin(t *testing.T) {
 	st, _ := testStore(t)
-	a, err := NewNoAuth(st)
+	a, err := NewNoAuth(st, testBase)
 	if err != nil {
 		t.Fatal(err)
 	}

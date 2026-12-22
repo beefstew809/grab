@@ -18,6 +18,11 @@ const downloadOnlyLabel = "Download only"
 
 const maxTokenLabel = 64
 
+const maxNotifyURLs = 10
+
+var notAllowed = "that notification URL isn't allowed. Services: " + strings.Join(hostedServices, ", ") +
+	", and ntfy://topic; options: " + strings.Join(harmlessOptions, ", ")
+
 // notifyMode is "none" or "oidc"; an App without a Notifier behaves as none.
 func (a *App) notifyMode() string {
 	if a.Notifier != nil && a.Notifier.Mode == "oidc" {
@@ -28,13 +33,10 @@ func (a *App) notifyMode() string {
 
 // notifyURLs are the URLs a notification for u goes to.
 func (a *App) notifyURLs(u User) ([]string, error) {
-	if a.notifyMode() == "oidc" {
-		return a.Store.NotifyURLs(u.ID)
-	}
 	if a.Notifier == nil {
 		return nil, nil
 	}
-	return a.Notifier.InstanceURLs, nil
+	return a.Notifier.URLsFor(u.ID)
 }
 
 func (a *App) getMe(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +97,10 @@ func (a *App) putNotify(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "bad request")
 		return
 	}
+	if len(in.URLs) > maxNotifyURLs {
+		apiError(w, http.StatusBadRequest, "at most 10 notification URLs")
+		return
+	}
 	urls := make([]string, 0, len(in.URLs))
 	for _, s := range in.URLs {
 		s = strings.TrimSpace(s)
@@ -103,6 +109,10 @@ func (a *App) putNotify(w http.ResponseWriter, r *http.Request) {
 		}
 		if !strings.Contains(s, "://") {
 			apiError(w, http.StatusBadRequest, "each URL must look like service://...")
+			return
+		}
+		if !a.Notifier.allowed(s) {
+			apiError(w, http.StatusBadRequest, notAllowed)
 			return
 		}
 		urls = append(urls, s)

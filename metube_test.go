@@ -107,9 +107,9 @@ func TestMeTubeAddPayload(t *testing.T) {
 	}
 	want := []map[string]any{
 		{"url": "https://youtu.be/abc", "download_type": "video", "codec": "h264", "format": "mp4",
-			"quality": "best", "folder": "users/alex/youtube"},
+			"quality": "best", "folder": "users/alex/youtube", "playlist_item_limit": float64(1)},
 		{"url": "https://www.instagram.com/reel/x/", "download_type": "video", "codec": "h264", "format": "mp4",
-			"quality": "best", "folder": "users/alex/instagram",
+			"quality": "best", "folder": "users/alex/instagram", "playlist_item_limit": float64(1),
 			"ytdl_options_overrides": map[string]any{"cookiefile": "/cookies/alex/instagram.txt"}},
 	}
 	if !reflect.DeepEqual(*bodies, want) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"os/exec"
@@ -70,23 +71,44 @@ type Notifier struct {
 	BaseURL      *url.URL
 	InstanceURLs []string // AUTH=none only
 	Mode         string   // "none" | "oidc"
+	AnyURL       bool     // skip allowedNotifyURL (NOTIFY_ANY_URL)
+}
+
+// allowed reports whether grab may send to a URL a user saved.
+func (n *Notifier) allowed(u string) bool { return n.AnyURL || allowedNotifyURL(u) }
+
+// URLsFor returns where a user's notifications go. Saved URLs are checked again
+// here: older versions accepted any.
+func (n *Notifier) URLsFor(userID string) ([]string, error) {
+	if n.Mode != "oidc" {
+		return n.InstanceURLs, nil
+	}
+	saved, err := n.Store.NotifyURLs(userID)
+	if err != nil {
+		return nil, err
+	}
+	var urls []string
+	for _, u := range saved {
+		if n.allowed(u) {
+			urls = append(urls, u)
+		}
+	}
+	if skipped := len(saved) - len(urls); skipped > 0 {
+		log.Printf("notifications: skipped %d saved URL(s) that are no longer allowed", skipped)
+	}
+	return urls, nil
 }
 
 // Notify returns nil when done (sent, or nothing to send) and an error when
 // the tracker should retry on its next tick. conversionError describes a
 // target that couldn't be prepared; the original download is still finished.
 func (n *Notifier) Notify(ctx context.Context, d Download, conversionError string) error {
-	var urls []string
-	if n.Mode == "oidc" {
-		var err error
-		if urls, err = n.Store.NotifyURLs(d.UserID); err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return nil // user is gone
-			}
-			return err
-		}
-	} else {
-		urls = n.InstanceURLs
+	urls, err := n.URLsFor(d.UserID)
+	if errors.Is(err, ErrNotFound) {
+		return nil // user is gone
+	}
+	if err != nil {
+		return err
 	}
 	if len(urls) == 0 {
 		return nil

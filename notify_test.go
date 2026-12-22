@@ -46,13 +46,13 @@ func TestNotifyUsesOwnersURLs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.SetNotifyURLs("alex", []string{"tgram://tok/1", "json://example.com/hook"}); err != nil {
+	if err := st.SetNotifyURLs("alex", []string{"tgram://tok/1", "discord://1/x"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := n.Notify(context.Background(), Download{ID: "0123456789abcdef", UserID: "alex", Title: "A", Site: "youtube", Status: "finished"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if len(fs.got) != 1 || !reflect.DeepEqual(fs.got[0].urls, []string{"tgram://tok/1", "json://example.com/hook"}) {
+	if len(fs.got) != 1 || !reflect.DeepEqual(fs.got[0].urls, []string{"tgram://tok/1", "discord://1/x"}) {
 		t.Fatalf("got %+v", fs.got)
 	}
 	if err := n.Notify(context.Background(), Download{ID: "fedcba9876543210", UserID: "bob", Title: "B", Status: "finished"}, ""); err != nil {

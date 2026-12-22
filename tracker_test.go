@@ -142,7 +142,7 @@ type grabEnv struct {
 func newGrabEnv(t *testing.T) *grabEnv {
 	t.Helper()
 	st, _ := testStore(t)
-	auth, err := NewNoAuth(st)
+	auth, err := NewNoAuth(st, testBase)
 	if err != nil {
 		t.Fatal(err)
 	}
